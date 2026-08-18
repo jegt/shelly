@@ -2,7 +2,7 @@
 
 require "json"
 require "optparse"
-require_relative "../shelly"
+require_relative "../rshelly"
 
 module Shelly
   class CLI
@@ -1059,7 +1059,7 @@ module Shelly
             shelly --version
             shelly -v
 
-          Print the shelly gem version.
+          Print the rshelly gem version.
         HELP
       end
     end

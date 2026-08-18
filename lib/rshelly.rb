@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
-require_relative "shelly/version"
-require_relative "shelly/error"
-require_relative "shelly/client"
-require_relative "shelly/discovery"
+require_relative "rshelly/version"
+require_relative "rshelly/error"
+require_relative "rshelly/client"
+require_relative "rshelly/discovery"
 
 module Shelly
   def self.client(host, **options)

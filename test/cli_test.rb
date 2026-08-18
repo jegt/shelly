@@ -2,7 +2,7 @@
 
 require "stringio"
 require_relative "test_helper"
-require "shelly/cli"
+require "rshelly/cli"
 
 class CLITest < Minitest::Test
   def teardown

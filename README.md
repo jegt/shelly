@@ -1,6 +1,6 @@
-# shelly
+# rshelly
 
-Ruby library and `shelly` command for managing Shelly devices on a local network.
+The `rshelly` Ruby library and `shelly` command for managing Shelly devices on a local network.
 
 The gem supports the two API families used by current Shelly devices:
 
@@ -12,8 +12,8 @@ The first target is practical management of local devices from scripts, cron job
 ## Install Locally
 
 ```sh
-gem build shelly.gemspec
-gem install ./shelly-0.1.0.gem
+gem build rshelly.gemspec
+gem install ./rshelly-0.1.0.gem
 ```
 
 During development:
@@ -130,7 +130,7 @@ shelly gen1 192.168.0.54 /relay/0 turn=on
 ## Ruby API
 
 ```ruby
-require "shelly"
+require "rshelly"
 
 device = Shelly.client("192.168.0.55")
 device.gen

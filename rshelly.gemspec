@@ -1,11 +1,11 @@
 Gem::Specification.new do |spec|
-  spec.name = "shelly"
-  spec.version = File.read(File.expand_path("lib/shelly/version.rb", __dir__)).match(/VERSION = "([^"]+)"/)[1]
+  spec.name = "rshelly"
+  spec.version = File.read(File.expand_path("lib/rshelly/version.rb", __dir__)).match(/VERSION = "([^"]+)"/)[1]
   spec.authors = ["Jonas Egton"]
 
   spec.summary = "Ruby library and CLI for managing Shelly Gen1 and Gen2 devices"
-  spec.description = "A Ruby library and shelly command for discovery, inspection, control, metering, and firmware management of Shelly Gen1 and Gen2+ devices."
-  spec.homepage = "https://github.com/jegt/shelly"
+  spec.description = "The rshelly Ruby library and shelly command for discovery, inspection, control, metering, and firmware management of Shelly Gen1 and Gen2+ devices."
+  spec.homepage = "https://github.com/jegt/rshelly"
   spec.license = "MIT"
   spec.required_ruby_version = ">= 3.1"
 
