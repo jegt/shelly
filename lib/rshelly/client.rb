@@ -3,6 +3,7 @@
 require "json"
 require "ipaddr"
 require "net/http"
+require "openssl"
 require "uri"
 
 module Shelly
@@ -16,13 +17,13 @@ module Shelly
 
     attr_reader :host, :port, :timeout, :scheme
 
-    def initialize(host, port: nil, timeout: 5, scheme: "http")
+    def initialize(host, port: nil, timeout: 5, scheme: "http", generation: nil)
       uri = normalize_uri(host, port, scheme)
       @scheme = uri.scheme
       @host = uri.host
       @port = uri.port
       @timeout = timeout
-      @generation = nil
+      @generation = normalize_generation(generation)
       @shelly_info = nil
     end
 
@@ -304,6 +305,7 @@ module Shelly
       http.use_ssl = uri.scheme == "https"
       http.open_timeout = timeout
       http.read_timeout = timeout
+      http.write_timeout = timeout
 
       klass = method == :post ? Net::HTTP::Post : Net::HTTP::Get
       req = klass.new(uri)
@@ -314,7 +316,7 @@ module Shelly
       return response.body if response.is_a?(Net::HTTPSuccess)
 
       raise HttpError, "#{method.to_s.upcase} #{uri} failed with #{response.code}: #{response.body}"
-    rescue Timeout::Error, Errno::ECONNREFUSED, Errno::EHOSTUNREACH, Errno::ENETUNREACH, SocketError, Net::OpenTimeout, Net::ReadTimeout => e
+    rescue Timeout::Error, SystemCallError, SocketError, EOFError, IOError, Net::HTTPError, OpenSSL::SSL::SSLError => e
       raise HttpError, "#{method.to_s.upcase} #{uri} failed: #{e.class}: #{e.message}"
     end
 
@@ -325,6 +327,17 @@ module Shelly
       JSON.parse(stripped)
     rescue JSON::ParserError => e
       raise HttpError, "invalid JSON response: #{e.message}: #{stripped.inspect}"
+    end
+
+    def normalize_generation(generation)
+      return nil if generation.nil?
+
+      value = Integer(generation)
+      raise ArgumentError unless value.positive?
+
+      value
+    rescue ArgumentError, TypeError
+      raise ArgumentError, "generation must be a positive integer"
     end
 
     def ensure_gen2!(feature)

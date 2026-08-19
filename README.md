@@ -47,7 +47,8 @@ shelly --json scan 192.168.0.0/24
 Discovery uses `avahi-browse` when available, which is the normal Linux path. On macOS it uses `dns-sd`.
 With `--verify`, discovered IPv4 devices are checked concurrently; the default is 32 HTTP requests at a time.
 `scan` does not depend on mDNS. It probes each IPv4 address on the current network, or on a supplied CIDR, and reports hosts that answer like Shelly devices. This is useful for devices whose mDNS responder is not currently advertising.
-The default HTTP timeout for scan and verified discovery is 5 seconds. Use `--timeout` to tune it for faster or slower networks.
+The default command and HTTP timeout for discovery is 5 seconds. Use `--timeout` to tune it for faster or slower networks. External discovery commands receive one additional second to shut down cleanly.
+Public discovery and scan results use string keys. Verified results include the original mDNS record under the string-keyed `"discovery"` field.
 
 Inspection:
 
@@ -146,6 +147,15 @@ device.set_wifi(slot: :secondary, ssid: "NewSSID", password: "new password")
 device.set_wifi(slot: :primary, ssid: "NewSSID", password: "new password", ip: "192.168.10.55")
 device.reboot
 ```
+
+When the generation is already known, pass it to avoid the initial `/shelly` request before a generation-specific operation:
+
+```ruby
+device = Shelly.client("192.168.0.55", generation: 2, timeout: 0.5)
+device.switch_set(on: true)
+```
+
+Network, timeout, protocol, and TLS transport failures are raised as `Shelly::HttpError`. RPC error responses are raised as `Shelly::RpcError`.
 
 Discovery:
 

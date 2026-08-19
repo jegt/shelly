@@ -26,6 +26,32 @@ class ClientTest < Minitest::Test
     assert_equal "turn=off", @server.requests.last[:query]
   end
 
+  def test_known_gen1_switch_skips_generation_probe
+    @server = HttpFixture.new(
+      ["GET", "/relay/0"] => { "ison" => true }
+    )
+    client = Shelly::Client.new("127.0.0.1:#{@server.port}", generation: 1)
+
+    assert_equal({ "ison" => true }, client.switch_set(on: true))
+    assert_equal [["GET", "/relay/0"]], @server.requests.map { |request| [request[:method], request[:path]] }
+  end
+
+  def test_known_gen2_switch_skips_generation_probe
+    @server = HttpFixture.new(
+      ["POST", "/rpc"] => method(:rpc_response)
+    )
+    client = Shelly::Client.new("127.0.0.1:#{@server.port}", generation: 3)
+
+    assert_equal({ "output" => true }, client.switch_toggle)
+    assert_equal [["POST", "/rpc"]], @server.requests.map { |request| [request[:method], request[:path]] }
+    assert_equal "Switch.Toggle", JSON.parse(@server.requests.first[:body])["method"]
+  end
+
+  def test_generation_must_be_a_positive_integer
+    assert_raises(ArgumentError) { Shelly::Client.new("127.0.0.1", generation: 0) }
+    assert_raises(ArgumentError) { Shelly::Client.new("127.0.0.1", generation: "two") }
+  end
+
   def test_gen1_update_new_version_is_nil_when_same_as_current
     @server = HttpFixture.new(
       ["GET", "/shelly"] => { "type" => "SHPLG-S", "fw" => "1.0" },
@@ -34,6 +60,28 @@ class ClientTest < Minitest::Test
     client = Shelly::Client.new("127.0.0.1:#{@server.port}")
 
     assert_nil client.update_info["new_version"]
+  end
+
+  def test_gen1_update_start
+    @server = HttpFixture.new(
+      ["GET", "/ota"] => { "status" => "updating" }
+    )
+    client = Shelly::Client.new("127.0.0.1:#{@server.port}", generation: 1)
+
+    assert_equal({ "status" => "updating" }, client.update_start)
+    assert_equal "update=true", @server.requests.last[:query]
+  end
+
+  def test_gen2_update_start
+    @server = HttpFixture.new(
+      ["POST", "/rpc"] => method(:rpc_response)
+    )
+    client = Shelly::Client.new("127.0.0.1:#{@server.port}", generation: 2)
+
+    assert_equal({}, client.update_start)
+    payload = JSON.parse(@server.requests.last[:body])
+    assert_equal "Shelly.Update", payload["method"]
+    assert_equal({ "stage" => "stable" }, payload["params"])
   end
 
   def test_gen1_reboot
@@ -161,6 +209,58 @@ class ClientTest < Minitest::Test
     assert_raises(Shelly::RpcError) { client.rpc("Nope") }
   end
 
+  def test_transport_failures_are_wrapped_as_http_errors
+    failures = [
+      Errno::ECONNREFUSED.new,
+      Net::OpenTimeout.new("open timed out"),
+      Net::WriteTimeout.new("write timed out"),
+      EOFError.new("connection closed"),
+      OpenSSL::SSL::SSLError.new("handshake failed")
+    ]
+
+    failures.each do |failure|
+      http = Object.new
+      http.define_singleton_method(:use_ssl=) { |_| }
+      http.define_singleton_method(:open_timeout=) { |_| }
+      http.define_singleton_method(:read_timeout=) { |_| }
+      http.define_singleton_method(:write_timeout=) { |_| }
+      http.define_singleton_method(:request) { |_| raise failure }
+
+      singleton = class << Net::HTTP; self; end
+      original_new = singleton.instance_method(:new)
+      singleton.define_method(:new) { |*| http }
+      error = begin
+        assert_raises(Shelly::HttpError) { Shelly::Client.new("127.0.0.1").get("/status") }
+      ensure
+        singleton.define_method(:new, original_new)
+      end
+      assert_includes error.message, failure.class.to_s
+    end
+  end
+
+  def test_normalized_gen1_info_includes_full_identity
+    @server = HttpFixture.new(
+      ["GET", "/shelly"] => { "type" => "SHPLG-S", "fw" => "1.0" },
+      ["GET", "/settings"] => {
+        "name" => "Aquarium",
+        "device" => { "mac" => "2CF43226819D", "hostname" => "shellyplug-s-26819D" }
+      },
+      ["GET", "/status"] => { "relays" => [{ "ison" => true }] },
+      ["GET", "/ota"] => { "has_update" => false, "new_version" => "1.0" }
+    )
+    client = Shelly::Client.new("127.0.0.1:#{@server.port}")
+
+    info = client.normalized_info
+
+    assert_equal 1, info["gen"]
+    assert_equal "SHPLG-S", info["model_id"]
+    assert_equal "PlugS", info["model"]
+    assert_equal "2CF43226819D", info["mac"]
+    assert_equal "Aquarium", info["name"]
+    assert_equal "shellyplug-s-26819D", info["hostname"]
+    assert_equal false, info.dig("update", "has_update")
+  end
+
   def test_normalized_info_merges_info_config_status
     @server = HttpFixture.new(
       ["GET", "/shelly"] => { "gen" => 2, "model" => "SNSW-001X16EU", "fw_id" => "1.7.5" },
@@ -185,6 +285,7 @@ class ClientTest < Minitest::Test
     payload = JSON.parse(request[:body])
     result = case payload["method"]
     when "Switch.Set" then { "output" => payload.dig("params", "on") }
+    when "Switch.Toggle" then { "output" => true }
     when "Temperature.GetStatus" then { "tC" => 21.2 }
     when "Light.GetStatus" then { "id" => 0, "output" => true, "brightness" => 50 }
     when "RGBW.Set" then { "output" => payload.dig("params", "on"), "white" => payload.dig("params", "white") }

@@ -12,6 +12,7 @@ module Shelly
     HTTP_SERVICE = "_http._tcp"
     DEFAULT_TIMEOUT = 5
     DEFAULT_CONCURRENCY = 32
+    COMMAND_TIMEOUT_GRACE = 1
 
     class << self
       def scan(network: nil, timeout: DEFAULT_TIMEOUT, concurrency: DEFAULT_CONCURRENCY, max_hosts: 4096, client_options: {})
@@ -38,17 +39,18 @@ module Shelly
         end
 
         records = records.select { |record| shelly_name?(record[:name]) || shelly_name?(record[:hostname]) }
-        return records unless verify
+        return records.map { |record| stringify_keys(record) } unless verify
 
         records = records.reject { |record| link_local_ipv6?(record[:ip]) }
         verify_records(records, timeout: timeout, concurrency: concurrency, client_options: client_options)
       end
 
       def discover_with_avahi(timeout: DEFAULT_TIMEOUT)
-        stdout, stderr, status = Open3.capture3("avahi-browse", "-r", "-p", "-t", HTTP_SERVICE)
-        raise DiscoveryError, stderr.strip unless status.success?
+        command_timeout = timeout + COMMAND_TIMEOUT_GRACE
+        output, status = capture_command_for(command_timeout, "avahi-browse", "-r", "-p", "-t", HTTP_SERVICE)
+        raise DiscoveryError, output.strip.empty? ? "avahi-browse failed" : output.strip unless status&.success?
 
-        parse_avahi_output(stdout)
+        parse_avahi_output(output)
       rescue Errno::ENOENT
         raise DiscoveryError, "avahi-browse not found"
       end
@@ -225,7 +227,7 @@ module Shelly
             loop do
               record = queue.pop(true)
               client = Client.new(record[:ip], **client_options.merge(timeout: timeout))
-              results << client.normalized_info.merge("discovery" => record)
+              results << client.normalized_info.merge("discovery" => stringify_keys(record))
             rescue ThreadError
               break
             rescue Error, URI::InvalidURIError, JSON::ParserError
@@ -294,26 +296,68 @@ module Shelly
       end
 
       def capture_for(seconds, *cmd)
+        output, = run_command_for(seconds, *cmd, timeout_error: false)
+        output
+      end
+
+      def capture_command_for(seconds, *cmd)
+        run_command_for(seconds, *cmd, timeout_error: true)
+      end
+
+      def run_command_for(seconds, *cmd, timeout_error:)
         output = +""
         status = nil
+        timed_out = false
         Open3.popen2e(*cmd) do |_stdin, stdout_err, wait_thr|
           begin
             Timeout.timeout(seconds) do
               until stdout_err.eof?
                 output << stdout_err.readpartial(4096)
               end
+              status = wait_thr.value
             end
           rescue Timeout::Error
-            Process.kill("TERM", wait_thr.pid) rescue nil
+            timed_out = true
+            terminate_process(wait_thr)
           ensure
-            status = wait_thr.value rescue nil
+            status ||= wait_thr.value rescue nil
           end
         end
-        output
+
+        if timed_out && timeout_error
+          raise DiscoveryError, "#{cmd.shelljoin} timed out after #{seconds} seconds"
+        end
+
+        [output, status]
       rescue Errno::ENOENT
+        raise
+      rescue DiscoveryError
         raise
       rescue => e
         raise DiscoveryError, "#{cmd.shelljoin} failed: #{e.message}"
+      end
+
+      def terminate_process(wait_thr)
+        Process.kill("TERM", wait_thr.pid)
+        return if wait_thr.join(1)
+
+        Process.kill("KILL", wait_thr.pid)
+        wait_thr.join
+      rescue Errno::ESRCH, Errno::ECHILD
+        nil
+      end
+
+      def stringify_keys(value)
+        case value
+        when Hash
+          value.each_with_object({}) do |(key, item), result|
+            result[key.to_s] = stringify_keys(item)
+          end
+        when Array
+          value.map { |item| stringify_keys(item) }
+        else
+          value
+        end
       end
 
       def capture_command(*cmd)
