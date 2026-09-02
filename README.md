@@ -2,6 +2,8 @@
 
 The `rshelly` Ruby library and `shelly` command for managing Shelly devices on a local network.
 
+This is an unofficial project and is not affiliated with or endorsed by Shelly Group.
+
 The gem supports the two API families used by current Shelly devices:
 
 - Gen1 HTTP endpoints such as `/shelly`, `/status`, `/settings`, `/relay/0`, `/meter/0`, and `/ota`.
@@ -9,7 +11,21 @@ The gem supports the two API families used by current Shelly devices:
 
 The first target is practical management of local devices from scripts, cron jobs, and Rails apps. App-specific work such as InfluxDB writes, device name maps, and automation rules should live outside this gem.
 
-## Install Locally
+## Installation
+
+Install the gem and its `shelly` command:
+
+```sh
+gem install rshelly
+```
+
+Or add it to a Bundler-managed project:
+
+```ruby
+gem "rshelly"
+```
+
+For local development builds:
 
 ```sh
 gem build rshelly.gemspec
@@ -21,6 +37,12 @@ During development:
 ```sh
 ruby -Ilib exe/shelly help
 ```
+
+## Requirements
+
+`rshelly` requires Ruby 3.1 or newer and supports Linux and macOS. Library operations and network scanning have no external runtime dependencies.
+
+mDNS discovery uses `avahi-browse` on Linux and the built-in `dns-sd` command on macOS. On Linux, install the package providing `avahi-browse` if it is not already available. Devices with HTTP or RPC authentication enabled are not currently supported.
 
 Detailed command help is available with either form:
 
@@ -176,10 +198,10 @@ device.rpc("Switch.Set", id: 0, on: false)
 
 ## Development
 
-Run tests:
+Install development dependencies, run the tests, and build the gem:
 
 ```sh
-ruby -Itest -Ilib test/client_test.rb
-ruby -Itest -Ilib test/discovery_test.rb
-ruby -Itest -Ilib test/cli_test.rb
+bundle install
+bundle exec rake test
+bundle exec rake build
 ```
